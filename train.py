@@ -39,6 +39,7 @@ def train(
     n_envs: int = 16,
     save_path: str = "models/euchre_v2",
     log_dir: str = "logs/",
+    resume_from: str = None,
 ) -> MaskablePPO:
     os.makedirs(os.path.dirname(save_path) or ".", exist_ok=True)
     os.makedirs(log_dir, exist_ok=True)
@@ -58,22 +59,27 @@ def train(
     except Exception:
         env = DummyVecEnv(env_fns)
 
-    model = MaskablePPO(
-        "MlpPolicy",
-        env,
-        verbose=1,
-        tensorboard_log=log_dir if _has_tensorboard() else None,
-        learning_rate=3e-4,
-        n_steps=2048,
-        batch_size=512,
-        n_epochs=10,
-        gamma=0.99,
-        gae_lambda=0.95,
-        ent_coef=0.01,
-        vf_coef=0.5,
-        max_grad_norm=0.5,
-        policy_kwargs=dict(net_arch=[512, 512, 256]),
-    )
+    if resume_from:
+        print(f"Resuming from {resume_from}…")
+        model = MaskablePPO.load(resume_from, env=env,
+                                 tensorboard_log=log_dir if _has_tensorboard() else None)
+    else:
+        model = MaskablePPO(
+            "MlpPolicy",
+            env,
+            verbose=1,
+            tensorboard_log=log_dir if _has_tensorboard() else None,
+            learning_rate=3e-4,
+            n_steps=2048,
+            batch_size=512,
+            n_epochs=10,
+            gamma=0.99,
+            gae_lambda=0.95,
+            ent_coef=0.01,
+            vf_coef=0.5,
+            max_grad_norm=0.5,
+            policy_kwargs=dict(net_arch=[512, 512, 256]),
+        )
 
     checkpoint_cb = CheckpointCallback(
         save_freq=max(1, 500_000 // n_envs),
@@ -100,6 +106,8 @@ if __name__ == "__main__":
                         help="Output model path (without .zip)")
     parser.add_argument("--logdir",    type=str, default="logs/",
                         help="TensorBoard log directory")
+    parser.add_argument("--resume",    type=str, default=None,
+                        help="Path to existing model to continue training (without .zip)")
     args = parser.parse_args()
 
-    train(args.timesteps, args.envs, args.save, args.logdir)
+    train(args.timesteps, args.envs, args.save, args.logdir, args.resume)

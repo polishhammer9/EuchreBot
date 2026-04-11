@@ -37,6 +37,7 @@ Action space: Discrete(6) with masking — same encoding as v1.
 Reward:
   +0.2 / -0.2  per trick won / lost (intermediate)
   +N  / -N     end-of-hand score delta (N = 1 or 2)
+  +0.3 / -0.3  bidding bonus: march or euchre opponent (+), get euchred (-)
 """
 
 import numpy as np
@@ -47,6 +48,7 @@ from game.euchre_game import EuchreGame, Phase, N_ACTIONS
 
 OBS_DIM = 224
 TRICK_REWARD = 0.2
+BID_BONUS    = 0.3   # extra reward for decisive bidding outcomes
 
 
 class EuchreEnv(gym.Env):
@@ -155,7 +157,25 @@ class EuchreEnv(gym.Env):
         if hand_over:
             hd = game.hand_score_delta
             reward += float(hd[agent_team] - hd[1 - agent_team])
+            reward += self._bid_reward(agent_team)
         return reward
+
+    def _bid_reward(self, agent_team: int) -> float:
+        """Extra reward shaping for bidding quality at hand end."""
+        game = self.game
+        makers = game.makers_team
+        if makers is None:
+            return 0.0
+        tricks = game.tricks_won[makers]
+        if makers == agent_team:
+            if tricks == 5:   # called and marched
+                return BID_BONUS
+            if tricks < 3:    # called and got euchred
+                return -BID_BONUS
+        else:
+            if tricks < 3:    # opponent called, agent euchred them
+                return BID_BONUS
+        return 0.0
 
     # ------------------------------------------------------------------
     # Observation
@@ -210,15 +230,15 @@ class EuchreEnv(gym.Env):
         if game.phase in phase_idx:
             obs[phase_idx[game.phase]] = 1.0
 
-        # [156:160] Dealer
-        obs[156 + game.dealer] = 1.0
+        # [156:160] Dealer — relative: 0=me, 1=left_opp, 2=partner, 3=right_opp
+        obs[156 + (game.dealer - p) % 4] = 1.0
 
-        # [160:164] Current player
-        obs[160 + p] = 1.0
+        # [160:164] Current player — always me (index 0); kept for layout consistency
+        obs[160] = 1.0
 
-        # [164:168] Caller
+        # [164:168] Caller — relative seat same as dealer encoding
         if game.caller is not None:
-            obs[164 + game.caller] = 1.0
+            obs[164 + (game.caller - p) % 4] = 1.0
 
         # [168:172] Tricks / scores
         obs[168] = game.tricks_won[pt] / 5.0
@@ -233,9 +253,9 @@ class EuchreEnv(gym.Env):
         # [173] Trick progress
         obs[173] = len(game.current_trick) / 4.0
 
-        # [174:178] Who played in current trick
+        # [174:178] Who played in current trick — relative seat
         for cp, _ in game.current_trick:
-            obs[174 + cp] = 1.0
+            obs[174 + (cp - p) % 4] = 1.0
 
         # [178:202] Cards in current trick
         for _, card in game.current_trick:

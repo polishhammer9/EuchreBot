@@ -39,8 +39,14 @@ def main() -> None:
                         help="Watch model self-play (no human input)")
     parser.add_argument("--debug",  action="store_true",
                         help="Show debug panel (all cards + model probs)")
-    parser.add_argument("--delay",  type=int,  default=600,
+    parser.add_argument("--delay",   type=int,  default=600,
                         help="Milliseconds between bot moves (default 600)")
+    parser.add_argument("--mcts",    action="store_true",
+                        help="Wrap model with PIMC search at inference")
+    parser.add_argument("--worlds",  type=int,  default=20,
+                        help="PIMC: hand-assignment samples per decision (default 20)")
+    parser.add_argument("--rollouts",type=int,  default=3,
+                        help="PIMC: rollouts per (world, action) pair (default 3)")
     args = parser.parse_args()
 
     human_player = None if args.watch else 0
@@ -54,8 +60,15 @@ def main() -> None:
             try:
                 from sb3_contrib import MaskablePPO
                 model = MaskablePPO.load(model_path)
+                if args.mcts:
+                    from agents.pimc_agent import PIMCAgent
+                    model = PIMCAgent(model, n_worlds=args.worlds,
+                                      n_rollouts=args.rollouts)
+                    print(f"Loaded model with PIMC ({args.worlds} worlds × "
+                          f"{args.rollouts} rollouts)")
+                else:
+                    print(f"Loaded model from {zip_path}")
                 gui.set_model(model)
-                print(f"Loaded model from {zip_path}")
             except Exception as exc:
                 print(f"Warning: could not load model ({exc}). Using rule-based bots.")
         else:

@@ -228,9 +228,13 @@ class GameGUI:
 
     def _bot_action(self, game: EuchreGame, player: int) -> int:
         if self.model is not None:
-            obs = self._get_obs()
-            mask = np.array(game.get_action_mask(N_ACTIONS), dtype=bool)
             try:
+                from agents.pimc_agent import PIMCAgent
+                if isinstance(self.model, PIMCAgent):
+                    agent_team = game.team_of(player)
+                    return self.model.get_action(game, agent_team=agent_team)
+                obs = self._get_obs()
+                mask = np.array(game.get_action_mask(N_ACTIONS), dtype=bool)
                 action, _ = self.model.predict(obs, action_masks=mask, deterministic=False)
                 return int(action)
             except Exception:
